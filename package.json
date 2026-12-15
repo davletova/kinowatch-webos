@@ -1,0 +1,26 @@
+{
+  "name": "kinowatch-webos",
+  "version": "0.1.4",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "package:ipk": "npm run build && node scripts/package-ipk.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@webos-tools/cli": "3.2.6",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
+  }
+}
