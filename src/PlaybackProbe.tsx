@@ -54,7 +54,7 @@ export function PlaybackProbe({ stream = publicStream, title = 'Проверка
         onEnded={() => report('Воспроизведение завершено')}
         onError={event => report(`Ошибка плеера: код ${event.currentTarget.error?.code ?? 'неизвестен'}`)}
       />
-      <p role="status">{events[events.length - 1] ?? 'Тестовый поток ещё не запущен'}</p>
+      <p role="status">{events[events.length - 1] ?? 'Поток ещё не запущен'}</p>
       <ol aria-label="Последние события плеера">
         {events.map((event, index) => <li key={index}>{event}</li>)}
       </ol>

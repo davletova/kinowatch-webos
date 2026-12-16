@@ -1,10 +1,11 @@
 {
   "id": "com.davletova.kinowatch",
-  "version": "0.1.4",
+  "version": "0.2.12",
   "vendor": "davletova",
   "type": "web",
   "main": "index.html",
   "title": "KinoWatch",
   "icon": "icon.png",
+  "disableBackHistoryAPI": true,
   "requiredACG": []
 }

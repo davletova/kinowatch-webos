@@ -53,7 +53,7 @@ export function ApiProbe() {
   return (
     <section aria-labelledby="api-title">
       <h2 id="api-title">Проверка API KinoPub</h2>
-      <button type="button" autoFocus onClick={check}>Проверить API KinoPub</button>
+      <button type="button" onClick={check}>Проверить API KinoPub</button>
       <p role="status">{status}</p>
       <details>
         <summary>Сведения о веб-движке</summary>

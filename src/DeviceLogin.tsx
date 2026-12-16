@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { loadSession, OAuthError, oauth, parseSession, positiveSeconds, storeSession, wait } from './deviceAuth';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { loadSession, OAuthError, oauth, parseSession, positiveSeconds, storeSession, subscribeSession, wait } from './deviceAuth';
 
 export function DeviceLogin() {
-  const [session, setSession] = useState(loadSession);
+  const session = useSyncExternalStore(subscribeSession, loadSession);
   const [code, setCode] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,7 +41,6 @@ export function DeviceLogin() {
         if (!reply.access_token) continue;
         const next = parseSession(reply);
         if (signal.aborted) break;
-        setSession(next);
         try { storeSession(next); setStatus('Вход выполнен. Сессия сохранена.'); }
         catch { setStatus('Вход выполнен, но сохранить сессию на ТВ не удалось.'); }
         break;
@@ -70,7 +69,6 @@ export function DeviceLogin() {
   function logout() {
     try {
       storeSession(null);
-      setSession(null);
       setStatus('Вы вышли из аккаунта на этом телевизоре.');
     } catch { setStatus('Не удалось удалить локальную сессию.'); }
   }
@@ -79,11 +77,11 @@ export function DeviceLogin() {
     <section aria-labelledby="login-title">
       <h2 id="login-title">Вход в KinoPub</h2>
       {session ? <button type="button" onClick={logout}>Выйти на этом ТВ</button>
-        : <button type="button" onClick={() => busy ? active.current?.abort() : void login()}>
+        : <button type="button" autoFocus onClick={() => busy ? active.current?.abort() : void login()}>
           {busy ? 'Отменить вход' : 'Получить код входа'}
         </button>}
       {code && <p>Откройте <strong>kino.watch/device</strong> на телефоне или компьютере и введите код: <strong>{code}</strong></p>}
-      <p role="status">{status || (session ? 'Сессия восстановлена с этого ТВ.' : 'Вход ещё не выполнен.')}</p>
+      <p role="status">{(!session && status.startsWith('Вход выполнен') ? '' : status) || (session ? 'Сессия восстановлена с этого ТВ.' : 'Нужен вход в KinoPub.')}</p>
     </section>
   );
 }

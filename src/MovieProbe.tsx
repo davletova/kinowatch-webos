@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { loadSession } from './deviceAuth';
+import { SessionRefreshFailed, SignInRequired, withSession } from './deviceAuth';
 import { PlaybackProbe } from './PlaybackProbe';
 
 type FileInfo = { codec?: string; h?: number; quality?: string; url?: Partial<Record<'hls4' | 'hls2' | 'hls', string>> };
 type ItemResponse = { item?: { title?: string; videos?: { files?: FileInfo[] }[] } };
-type Stream = { url: string; label: string; rank: number; height: number };
+// HLS4 can stall near the start on LG; keep it available as a fallback.
+const preferredFormats = ['hls2', 'hls4', 'hls'] as const;
+export type Stream = { url: string; label: string; rank: number; height: number; format: typeof preferredFormats[number] };
 
 function itemId(input: string): string | undefined {
   const value = input.trim();
@@ -16,21 +18,22 @@ function itemId(input: string): string | undefined {
   } catch { return; }
 }
 
-function candidates(files: FileInfo[]): Stream[] {
+export function candidates(files: FileInfo[]): Stream[] {
   const streams: Stream[] = [];
   for (const file of files) {
     const height = Number(file.h || parseInt(file.quality ?? '', 10)) || 0;
     const codec = typeof file.codec === 'string' ? file.codec : '';
     const rank = (height > 1080 ? 2 : 0) + (/264|avc/i.test(codec) ? 0 : 1);
-    for (const format of ['hls4', 'hls2', 'hls'] as const) {
+    for (const format of preferredFormats) {
       const raw = file.url?.[format];
       if (typeof raw !== 'string') continue;
       try { if (new URL(raw).protocol !== 'https:') continue; } catch { continue; }
-      streams.push({ url: raw, rank, height, label: `${file.quality || (height ? `${height}p` : 'качество не указано')} · ${codec || 'кодек не указан'} · ${format.toUpperCase()}` });
+      streams.push({ url: raw, rank, height, format, label: `${file.quality || (height ? `${height}p` : 'качество не указано')} · ${codec || 'кодек не указан'} · ${format.toUpperCase()}` });
     }
   }
   const seen = new Set<string>();
-  return streams.sort((a, b) => a.rank - b.rank || b.height - a.height).filter(stream => {
+  return streams.sort((a, b) => a.rank - b.rank || b.height - a.height ||
+    preferredFormats.indexOf(a.format) - preferredFormats.indexOf(b.format)).filter(stream => {
     if (seen.has(stream.url)) return false;
     seen.add(stream.url);
     return true;
@@ -54,21 +57,19 @@ export function MovieProbe() {
     if (busy) return;
     const id = itemId(input);
     if (!id) { report('Введите ID или ссылку на карточку KinoPub.'); return; }
-    const session = loadSession();
-    if (!session || (session.expiresAt && session.expiresAt <= Date.now())) {
-      report('Сессии нет или она истекла. Войдите в KinoPub заново.'); return;
-    }
     setBusy(true);
     setMovie(null);
     report('Запрашиваем карточку…');
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 15_000);
+    const timer = window.setTimeout(() => controller.abort(), 50_000);
     try {
-      const url = new URL(`https://api.service-kp.com/v1/items/${id}`);
-      url.searchParams.set('access_token', session.access);
-      const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: controller.signal });
+      const response = await withSession(session => {
+        const url = new URL(`https://api.service-kp.com/v1/items/${id}`);
+        url.searchParams.set('access_token', session.access);
+        return fetch(url, { credentials: 'omit', cache: 'no-store', signal: controller.signal });
+      });
       if (!response.ok) {
-        report(response.status === 401 ? 'HTTP 401 — войдите в KinoPub заново.' : `API вернул HTTP ${response.status}.`);
+        report(response.status === 401 ? 'HTTP 401 — API отклонил запрос даже после обновления сессии.' : `API вернул HTTP ${response.status}.`);
         return;
       }
       const { item } = await response.json() as ItemResponse;
@@ -79,7 +80,9 @@ export function MovieProbe() {
       setMovie({ title: item?.title || 'Фильм KinoPub', streams });
       report('Поток получен. Нажмите «Запустить / продолжить».');
     } catch (error) {
-      report(controller.signal.aborted ? 'Тайм-аут запроса карточки.' : error instanceof SyntaxError ? 'Ответ API не в формате JSON.' : 'Не удалось получить или обработать ответ API.');
+      if (error instanceof SignInRequired) report('Сессии нет или KinoPub отклонил её продление. Войдите по коду.');
+      else if (error instanceof SessionRefreshFailed) report('Не удалось продлить сессию. Она сохранена; попробуйте ещё раз.');
+      else report(controller.signal.aborted ? 'Тайм-аут запроса карточки.' : error instanceof SyntaxError ? 'Ответ API не в формате JSON.' : 'Не удалось получить или обработать ответ API.');
     } finally {
       window.clearTimeout(timer);
       setBusy(false);
