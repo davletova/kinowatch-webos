@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { movieDetail, popular, searchMovies } from '../src/catalogApi';
+import { movieDetail, popular, searchCatalog, seriesDetail } from '../src/catalogApi';
+import series from './fixtures/series-contract.json';
 
 vi.mock('../src/deviceAuth', () => ({
   withSession: (callback: (session: { access: string }) => Promise<Response>) => callback({ access: 'fixture' }),
@@ -15,7 +16,7 @@ describe('KinoPub catalog', () => {
       pagination: { current: 2, total: 3 },
     }));
     vi.stubGlobal('fetch', request);
-    const result = await popular(2, new AbortController().signal);
+    const result = await popular('movie', 2, new AbortController().signal);
     const [url] = request.mock.calls[0];
     expect(url.pathname).toBe('/v1/items/popular');
     expect(url.searchParams.get('type')).toBe('movie');
@@ -26,7 +27,7 @@ describe('KinoPub catalog', () => {
 
   it('stops at the final page', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ items: [{ id: 1 }], pagination: { current: 3, total: 3 } }));
-    expect((await popular(3, new AbortController().signal)).more).toBe(false);
+    expect((await popular('movie', 3, new AbortController().signal)).more).toBe(false);
   });
 
   it('searches by title and leaves only films even when the API returns series', async () => {
@@ -35,7 +36,7 @@ describe('KinoPub catalog', () => {
       pagination: { current: 2, total: 3 },
     }));
     vi.stubGlobal('fetch', request);
-    const result = await searchMovies(' Павлин & Co ', 2, new AbortController().signal);
+    const result = await searchCatalog('movie', ' Павлин & Co ', 2, new AbortController().signal);
     const [url] = request.mock.calls[0];
     expect(url.pathname).toBe('/v1/items/search');
     expect(url.searchParams.get('q')).toBe('Павлин & Co');
@@ -47,7 +48,44 @@ describe('KinoPub catalog', () => {
 
   it('offers the next search page even when this page has only series', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ items: [{ id: 2, type: 'serial' }], pagination: { current: 1, total: 2 } }));
-    expect(await searchMovies('Павлин', 1, new AbortController().signal)).toEqual({ items: [], more: true });
+    expect(await searchCatalog('movie', 'Павлин', 1, new AbortController().signal)).toEqual({ items: [], more: true });
+  });
+
+  it('requests the popular series feed and keeps its pagination', async () => {
+    const request = vi.fn(async (_url: URL) => Response.json(series.popular));
+    vi.stubGlobal('fetch', request);
+    const result = await popular('serial', 1, new AbortController().signal);
+    expect(request.mock.calls[0][0].searchParams.get('type')).toBe('serial');
+    expect(result.items.map(item => item.id)).toEqual(['101']);
+    expect(result.more).toBe(true);
+  });
+
+  it('filters series from search without stopping on a movie-only page', async () => {
+    const request = vi.fn(async (url: URL) => Response.json(series.searchPages[Number(url.searchParams.get('page')) - 1]));
+    vi.stubGlobal('fetch', request);
+    const signal = new AbortController().signal;
+    expect(await searchCatalog('serial', 'Пример', 1, signal)).toEqual({ items: [], more: true });
+    const result = await searchCatalog('serial', 'Пример', 2, signal);
+    expect(request.mock.calls[0][0].searchParams.has('type')).toBe(false);
+    expect(result.items.map(item => item.id)).toEqual(['101']);
+    expect(result.more).toBe(false);
+  });
+
+  it('loads thumbnails and keeps playback candidates scoped to each episode', async () => {
+    const request = vi.fn(async (_url: URL) => Response.json(series.detail));
+    vi.stubGlobal('fetch', request);
+    const result = await seriesDetail('101', new AbortController().signal);
+    expect(request.mock.calls[0][0].pathname).toBe('/v1/items/101');
+    expect(result.seasons.map(season => season.number)).toEqual([1, 2]);
+    const [opening] = result.seasons[0].episodes;
+    const [premiere, unavailable] = result.seasons[1].episodes;
+    expect(opening).toMatchObject({ number: 1, title: 'Начало', thumbnail: 'https://example.invalid/301/preview.jpg' });
+    expect(opening.streams.map(stream => stream.url)).toEqual([
+      'https://example.invalid/301/master.m3u8', 'https://example.invalid/301/fallback.m3u8',
+    ]);
+    expect(premiere.thumbnail).toBeUndefined();
+    expect(premiere.streams.map(stream => stream.url)).toEqual(['https://example.invalid/302/master.m3u8']);
+    expect(unavailable.streams).toEqual([]);
   });
 
   it('loads the description and playback candidates from the film card', async () => {

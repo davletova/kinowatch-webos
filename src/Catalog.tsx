@@ -1,10 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { catalogError, movieDetail, popular, searchMovies, type Movie } from './catalogApi';
+import { catalogError, movieDetail, popular, searchCatalog, type CatalogKind, type Movie } from './catalogApi';
 import { flushSync } from 'react-dom';
 import { FullscreenPlayer, type PlayerHandle } from './FullscreenPlayer';
+import { SeriesCard } from './SeriesCard';
 
 const popularColumns = 6; // Keep in sync with .movie-grid.
 const searchColumns = 2; // Keep in sync with .movie-grid--search.
+
+const sections = { movie: 'Фильмы', serial: 'Сериалы' } as const;
+const kinds = ['movie', 'serial'] as const;
 
 function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: () => void }) {
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof movieDetail>>>();
@@ -91,6 +95,8 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
 }
 
 export function Catalog({ onSettings }: { onSettings: () => void }) {
+  const [kind, setKind] = useState<CatalogKind>('movie');
+  const sectionButtons = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<Movie[]>([]);
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
@@ -99,7 +105,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
   const composing = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const [matches, setMatches] = useState<{ query: string; items: Movie[] }>();
+  const [matches, setMatches] = useState<{ kind: CatalogKind; query: string; items: Movie[] }>();
   const suggestionsList = useRef<HTMLUListElement>(null);
   const columns = query ? searchColumns : popularColumns;
   const [selected, setSelected] = useState<Movie>();
@@ -116,7 +122,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
 
   const trimmedDraft = draft.trim();
   const suggestionQuery = suggestionsOpen && !isComposing && !selected && trimmedDraft.length >= 2 ? trimmedDraft : '';
-  const suggestions = suggestionQuery && matches?.query === suggestionQuery ? matches.items : [];
+  const suggestions = suggestionQuery && matches?.kind === kind && matches.query === suggestionQuery ? matches.items : [];
 
   useEffect(() => {
     if (!suggestionQuery) return;
@@ -125,16 +131,16 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     const delay = setTimeout(async () => {
       timeout = setTimeout(() => controller.abort(), 12_000);
       try {
-        const { items } = await searchMovies(suggestionQuery, 1, controller.signal);
-        if (!controller.signal.aborted) setMatches({ query: suggestionQuery, items: items.slice(0, 6) });
+        const { items } = await searchCatalog(kind, suggestionQuery, 1, controller.signal);
+        if (!controller.signal.aborted) setMatches({ kind, query: suggestionQuery, items: items.slice(0, 6) });
       } catch {
         // Suggestions are optional; leave the full search available on Enter.
       } finally { clearTimeout(timeout); }
     }, 350);
     return () => { clearTimeout(delay); clearTimeout(timeout); controller.abort(); };
-  }, [suggestionQuery]);
+  }, [kind, suggestionQuery]);
 
-  async function load(next: number, activeQuery = query) {
+  async function load(next: number, activeQuery = query, activeKind = kind) {
     if (trigger.current) return;
     const controller = new AbortController();
     trigger.current = controller;
@@ -142,7 +148,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     setBusy(true);
     setError('');
     try {
-      const result = await (activeQuery ? searchMovies(activeQuery, next, controller.signal) : popular(next, controller.signal));
+      const result = await (activeQuery ? searchCatalog(activeKind, activeQuery, next, controller.signal) : popular(activeKind, next, controller.signal));
       if (trigger.current !== controller) return;
       const existing = new Set(itemsRef.current.map(item => item.id));
       const added = result.items.filter(item => {
@@ -151,7 +157,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
         return true;
       });
       if (added.length && document.activeElement !== searchInput.current && !suggestionsList.current?.contains(document.activeElement) &&
-        (next === 1 || document.activeElement === loadButton.current)) focusId.current = added[0].id;
+        !sectionButtons.current?.contains(document.activeElement) && (next === 1 || document.activeElement === loadButton.current)) focusId.current = added[0].id;
       itemsRef.current = [...itemsRef.current, ...added];
       setItems(itemsRef.current);
       setPage(next);
@@ -169,7 +175,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     return () => { trigger.current?.abort(); trigger.current = null; };
   }, []);
 
-  function changeFeed(value: string) {
+  function changeFeed(value: string, activeKind = kind) {
     trigger.current?.abort();
     trigger.current = null;
     focusId.current = undefined;
@@ -178,7 +184,15 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     setPage(0);
     setMore(true);
     setQuery(value);
-    void load(1, value);
+    void load(1, value, activeKind);
+  }
+
+  function switchSection(next: CatalogKind) {
+    if (kind === next) return;
+    setSuggestionsOpen(false);
+    setMatches(undefined);
+    setKind(next);
+    changeFeed(query, next);
   }
 
   function submitSearch(event: FormEvent) {
@@ -208,7 +222,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
       focusId.current = undefined;
       focus(cards.current.get(id) ?? searchButton.current);
     } else if (document.activeElement === document.body) {
-      focus(cards.current.get(items[0]?.id) ?? loadButton.current ?? settings.current);
+      focus(cards.current.get(items[0]?.id) ?? loadButton.current ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
     }
   }, [items, selected, busy]);
 
@@ -238,7 +252,10 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
     event.preventDefault();
     const column = index % columns;
-    if (key === 'ArrowUp' && index < columns) { focus(searchButton.current ?? settings.current); return; }
+    if (key === 'ArrowUp' && index < columns) {
+      focus(sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+      return;
+    }
     if (key === 'ArrowDown' && index + columns >= items.length) {
       const lastRow = Math.floor((items.length - 1) / columns);
       if (Math.floor(index / columns) < lastRow) focus(cards.current.get(items[items.length - 1].id));
@@ -262,11 +279,13 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
         event.stopPropagation();
         if (!event.repeat) closeMovie();
       }
-    }}><MovieCard {...selected} onBack={closeMovie} /></div>
+    }}>
+      {kind === 'movie' ? <MovieCard {...selected} onBack={closeMovie} /> : <SeriesCard {...selected} onBack={closeMovie} />}
+    </div>
   );
 
   return (
-    <section aria-labelledby="films-heading" onKeyDown={event => {
+    <section aria-labelledby="catalog-heading" onKeyDown={event => {
       if (!query || !(['Escape', 'Back', 'GoBack', 'BrowserBack'].includes(event.key) || event.keyCode === 461)) return;
       if (event.nativeEvent.isComposing || composing.current) return;
       event.preventDefault();
@@ -279,12 +298,12 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
       <div className="catalog-toolbar">
         <form className="catalog-search" role="search" onSubmit={submitSearch} onKeyDown={searchKey}
           onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSuggestionsOpen(false); }}>
-          <input ref={searchInput} type="search" aria-label="Название фильма" placeholder="Поиск по названию"
+          <input ref={searchInput} type="search" aria-label={kind === 'movie' ? 'Название фильма' : 'Название сериала'} placeholder="Поиск по названию"
             enterKeyHint="search" value={draft} onFocus={() => setSuggestionsOpen(true)}
             onChange={event => { setDraft(event.target.value); setSuggestionsOpen(true); }}
             onCompositionStart={() => { composing.current = true; setIsComposing(true); }}
             onCompositionEnd={() => { composing.current = false; setIsComposing(false); }} />
-          <button ref={searchButton} type="submit" aria-label="Найти фильм">
+          <button ref={searchButton} type="submit" aria-label={kind === 'movie' ? 'Найти фильм' : 'Найти сериал'}>
             <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.4 15.4 5 5" />
             </svg>
@@ -299,7 +318,23 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
         </form>
         {!query && <button ref={settings} type="button" onClick={onSettings}>Настройки</button>}
       </div>
-      <h2 id="films-heading">{query ? `Результаты: «${query}»` : 'Фильмы'}</h2>
+      <div className="catalog-sections" ref={sectionButtons} role="group" aria-label="Раздел каталога"
+        onKeyDown={event => {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+          const index = buttons.indexOf(event.target as HTMLButtonElement);
+          if (index < 0) return;
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            focus(buttons[index + (event.key === 'ArrowLeft' ? -1 : 1)]);
+          } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            focus(event.key === 'ArrowUp' ? searchButton.current : cards.current.get(items[0]?.id) ?? loadButton.current);
+          }
+        }}>
+        {kinds.map(section => <button key={section} type="button" aria-pressed={kind === section}
+          onClick={() => switchSection(section)}>{sections[section]}</button>)}
+      </div>
+      <h2 id="catalog-heading">{query ? `${sections[kind]}: «${query}»` : sections[kind]}</h2>
       {!query && <h3>Популярное</h3>}
       <div className={query ? 'movie-grid movie-grid--search' : 'movie-grid'} onKeyDown={event => { if (event.defaultPrevented) event.stopPropagation(); }}>
         {items.map((item, index) => <button key={item.id} type="button" className="movie-tile"
@@ -309,10 +344,10 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
           <span className="movie-tile-label"><span>{item.title}</span>{item.year ? <small>{item.year}</small> : null}</span>
         </button>)}
       </div>
-      {busy && <p role="status">Загрузка фильмов…</p>}
+      {busy && <p role="status">{kind === 'movie' ? 'Загрузка фильмов…' : 'Загрузка сериалов…'}</p>}
       {error && <p role="status">{error}</p>}
       {!busy && !error && page > 0 && !items.length && <p role="status">{query
-        ? more ? 'На загруженных страницах фильмов нет. Попробуйте «Показать ещё».' : 'Фильмы не найдены.'
+        ? more ? 'На загруженных страницах нет результатов. Попробуйте «Показать ещё».' : `${sections[kind]} не найдены.`
         : 'Список пока пуст.'}</p>}
       {(more || error) && (page > 0 || error) && <button type="button" ref={loadButton} aria-disabled={busy} onClick={() => void load(page + 1)}
         onKeyDown={event => {

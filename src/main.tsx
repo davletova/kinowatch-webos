@@ -53,7 +53,7 @@ function App() {
         <small>v{__APP_VERSION__}</small>
       </header>}
       {session && !settings ? <Catalog onSettings={() => setSettings(true)} /> : <>
-        {settings && <button type="button" autoFocus onClick={() => setSettings(false)}>← К фильмам</button>}
+        {settings && <button type="button" autoFocus onClick={() => setSettings(false)}>← В каталог</button>}
         <DeviceLogin />
         <details>
           <summary>Диагностика</summary>

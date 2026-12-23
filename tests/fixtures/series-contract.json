@@ -1,0 +1,57 @@
+{
+  "popular": {
+    "items": [{ "id": 101, "type": "serial", "title": "Пример сериала" }],
+    "pagination": { "current": 1, "total": 2 }
+  },
+  "searchPages": [
+    {
+      "items": [{ "id": 102, "type": "movie", "title": "Пример фильма" }],
+      "pagination": { "current": 1, "total": 2 }
+    },
+    {
+      "items": [{ "id": 101, "type": "serial", "title": "Пример сериала" }],
+      "pagination": { "current": 2, "total": 2 }
+    }
+  ],
+  "detail": {
+    "item": {
+      "id": 101,
+      "type": "serial",
+      "title": "Пример сериала",
+      "seasons": [
+        {
+          "id": 201,
+          "number": 1,
+          "episodes": [{
+            "id": 301,
+            "number": 1,
+            "title": "Начало",
+            "thumbnail": "https://example.invalid/301/preview.jpg",
+            "duration": 2500.5,
+            "files": [{
+              "quality": "1080p",
+              "codec": "h264",
+              "h": 1080,
+              "url": {
+                "hls4": "https://example.invalid/301/master.m3u8",
+                "hls2": "https://example.invalid/301/fallback.m3u8"
+              }
+            }]
+          }]
+        },
+        {
+          "id": 202,
+          "number": 2,
+          "episodes": [
+            {
+              "id": 302,
+              "number": 1,
+              "files": [{ "quality": "720p", "url": { "hls2": "https://example.invalid/302/master.m3u8" } }]
+            },
+            { "id": 303, "number": 2, "files": [] }
+          ]
+        }
+      ]
+    }
+  }
+}
