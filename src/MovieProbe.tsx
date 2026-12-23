@@ -4,8 +4,9 @@ import { PlaybackProbe } from './PlaybackProbe';
 
 type FileInfo = { codec?: string; h?: number; quality?: string; url?: Partial<Record<'hls4' | 'hls2' | 'hls', string>> };
 type ItemResponse = { item?: { title?: string; videos?: { files?: FileInfo[] }[] } };
-// HLS4 can stall near the start on LG; keep it available as a fallback.
-const preferredFormats = ['hls2', 'hls4', 'hls'] as const;
+// KinoPub recommends HLS4 for alternate audio and subtitles. Keep HLS2
+// available for streams that stall on LG and HLS as the last fallback.
+const preferredFormats = ['hls4', 'hls2', 'hls'] as const;
 export type Stream = { url: string; label: string; rank: number; height: number; format: typeof preferredFormats[number] };
 
 function itemId(input: string): string | undefined {

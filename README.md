@@ -1,6 +1,6 @@
 # KinoWatch для LG webOS
 
-Автономное приложение для LG OLED55C46LA (webOS 26). Прототип поддерживает вход по коду устройства, каталог «Фильмы → Популярное» и прямое воспроизведение KinoPub. Ввод ID доступен в настройках, в разделе «Диагностика». С v0.1.5 сессия обновляется перед запросом при скором истечении токена или после HTTP 401. Сессия хранится локально на ТВ без дополнительного шифрования. См. [план разработки](PLAN.md).
+Автономное приложение для LG OLED55C46LA (webOS 26). Прототип поддерживает вход по коду устройства, каталог «Фильмы → Популярное», поиск фильмов по названию и прямое воспроизведение KinoPub. Ввод ID доступен в настройках, в разделе «Диагностика». С v0.1.5 сессия обновляется перед запросом при скором истечении токена или после HTTP 401. Сессия хранится локально на ТВ без дополнительного шифрования. См. [план разработки](PLAN.md).
 
 ## На MacBook
 
@@ -15,7 +15,7 @@ npm run build       # HTML, JS, CSS и метаданные в dist/
 npm run package:ipk # пересобрать dist/ и создать .ipk в artifacts/
 ```
 
-Пакет текущей версии: `artifacts/com.davletova.kinowatch_0.2.12_all.ipk`. Версия на стартовом экране берётся из `public/appinfo.json`.
+Пакет текущей версии: `artifacts/com.davletova.kinowatch_0.2.21_all.ipk`. Версия приложения доступна в «Настройках».
 
 ## Установка на ТВ (следующий этап)
 
@@ -26,9 +26,9 @@ npm run package:ipk # пересобрать dist/ и создать .ipk в art
 Вместо Dev Manager можно [подключить ТВ через webOS CLI](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app#connecting-with-cli). После настройки устройства (здесь оно названо `myTV`):
 
 ```sh
-npx --no-install ares-install --device myTV artifacts/com.davletova.kinowatch_0.2.12_all.ipk
+npx --no-install ares-install --device myTV artifacts/com.davletova.kinowatch_0.2.21_all.ipk
 npx --no-install ares-launch --device myTV com.davletova.kinowatch
 ```
 
 Продлевайте сессию Developer Mode кнопкой **EXTEND** до истечения срока: при отключении режима LG удаляет установленные через него приложения.
-# kinowatch-webos
+На главном экране «Назад» вызывает системное подтверждение выхода через [`webOS.platformBack()`](https://webostv.developer.lge.com/develop/guides/back-button). Для этого в пакет включена [библиотека LG webOSTV.js 1.2.13](https://webostv.developer.lge.com/assets/library/webOSTVjs-1.2.13.zip) с [лицензией Apache 2.0](public/vendor/webostv/LICENSE-2.0.txt).
