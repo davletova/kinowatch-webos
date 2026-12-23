@@ -25,14 +25,50 @@ button:focus, input:focus, summary:focus { outline: 4px solid #fff; outline-offs
 video { display: block; width: min(100%, 56vh); aspect-ratio: 16 / 9; margin-top: 1rem; background: #000; }
 section ol { font-size: 0.65rem; }
 video[hidden] { display: none; }
-.catalog-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.catalog-sections { display: flex; gap: .75rem; margin-bottom: 1.25rem; }
+.catalog-sections button[aria-pressed='true'] { background: #eef4fa; color: #101827; }
+.catalog-toolbar { display: flex; align-items: stretch; gap: 1rem; margin-bottom: 1.25rem; }
+.catalog-search { position: relative; display: flex; align-items: stretch; flex: 1; min-width: 0; }
+.catalog-search input { flex: 1; min-width: 0; border: 1px solid #526079; border-radius: 0.4rem 0 0 0.4rem; padding: 0.6rem 0.9rem; background: #273248; color: #fff; }
+.catalog-search input::placeholder { color: #bbc6d7; }
+.catalog-search > button { display: grid; place-items: center; border-radius: 0 0.4rem 0.4rem 0; }
+.catalog-search > :focus { position: relative; z-index: 1; }
+.search-suggestions { position: absolute; z-index: 5; top: calc(100% + 0.35rem); inset-inline: 0; margin: 0; padding: 0.35rem; list-style: none; border: 1px solid #526079; border-radius: 0.45rem; background: #202b40; box-shadow: 0 0.4rem 1rem #0008; }
+.search-suggestions button { display: flex; justify-content: space-between; gap: 1rem; width: 100%; padding: 0.4rem 0.7rem; color: #fff; background: transparent; text-align: left; font-size: 0.9rem; }
+.search-suggestions button span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.search-suggestions button:focus, .search-suggestions button:hover { background: #34506f; outline: 2px solid #a7f3d0; outline-offset: -2px; }
 .movie-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
 .movie-tile { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.35rem; text-align: left; min-width: 0; background: #22314a; color: #f8fafc; font-size: 0.72rem; overflow-wrap: anywhere; scroll-margin-block: 0.75rem; }
+.movie-grid--search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.movie-grid--search .movie-tile { flex-direction: row; align-items: center; gap: 0.75rem; padding: 0.55rem; font-size: 0.9rem; }
+.movie-grid--search .movie-tile img, .movie-grid--search .poster-placeholder { width: 3.2rem; flex: 0 0 3.2rem; }
+.movie-tile-label { display: grid; gap: 0.25rem; min-width: 0; }
 .movie-tile:focus { background: #34506f; outline-color: #a7f3d0; }
 .movie-tile img, .poster-placeholder { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: #101827; border-radius: 0.2rem; }
 .poster-placeholder { display: grid; place-items: center; }
-.movie-plot { max-width: 65ch; }
-.movie-actions { display: flex; flex-wrap: wrap; gap: 1rem; }
+.movie-detail-grid { display: grid; grid-template-columns: minmax(0, 27%) minmax(0, 1fr); align-items: start; gap: 1.65rem; margin-block: 1.25rem; }
+.movie-detail-poster { display: grid; place-items: center; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 0.6rem; background: #22314a; }
+.movie-detail-poster > * { grid-area: 1 / 1; }
+.movie-detail-poster img { width: 100%; height: 100%; object-fit: cover; }
+.movie-detail-info h2 { margin: 0; line-height: 1.2; }
+.movie-original-title { margin: 0.3rem 0 0; color: #cbd5e1; }
+.movie-actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.85rem; }
+.movie-facts { margin: 1rem 0 0; font-size: 0.82rem; }
+.movie-facts div { display: grid; grid-template-columns: minmax(5rem, 26%) minmax(0, 1fr); gap: 0.7rem; border-top: 1px solid #344057; padding: 0.37rem 0; }
+.movie-facts dt { color: #bbc6d7; }
+.movie-facts dd { margin: 0; overflow-wrap: anywhere; }
+.movie-synopsis { margin-top: 1.5rem; border-top: 1px solid #526079; padding: 1rem 0.4rem; scroll-margin-block: 1rem; }
+.movie-synopsis h3, .movie-synopsis p { margin: 0; }
+.movie-synopsis p { margin-top: 0.5rem; max-width: 78ch; color: #e2e8f0; white-space: pre-line; }
+.movie-synopsis:focus { outline: 2px solid #a7f3d0; outline-offset: 4px; }
+.series-synopsis { color: #e2e8f0; max-width: 70ch; white-space: pre-line; }
+.series-seasons { flex-wrap: wrap; }
+.series-episodes { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.series-episode { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); align-items: center; gap: 1rem; width: 100%; text-align: left; scroll-margin-block: .75rem; border: 2px solid #a7f3d0; background: transparent; color: inherit; }
+.series-episode > span:last-child { display: grid; gap: .25rem; overflow-wrap: anywhere; }
+.series-thumbnail { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .4rem; background: #22314a; }
+.series-thumbnail > * { grid-area: 1 / 1; }
+.series-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
 
 .fullscreen-player {
   --player-button-size: 2.025rem;
@@ -60,4 +96,13 @@ video[hidden] { display: none; }
 .player-track { position: relative; height: 0.15rem; border-radius: 1rem; background: #aab8c5a6; }
 .player-track-fill { height: 100%; background: #eef4fa; }
 .player-track-dot { position: absolute; top: 50%; width: 0.4rem; height: 0.4rem; border-radius: 50%; transform: translate(-50%, -50%); background: #fff; }
+.player-audio { grid-column: 1 / -1; display: flex; justify-content: center; gap: 0.6rem; }
+.player-audio button, .player-audio-dialog button { background: #232833; color: #fff; font-size: 0.8rem; }
+.player-audio button { max-width: 24vw; padding: 0.4rem 0.85rem; border-radius: 2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-audio button[aria-pressed='true'], .player-audio-dialog button[aria-pressed='true'] { background: #eef4fa; color: #101827; }
+.player-audio-status { grid-column: 1 / -1; margin: 0; text-align: center; }
+.player-audio-backdrop { position: absolute; inset: 0; background: #0005; }
+.player-audio-dialog { position: absolute; inset-inline-end: 5vw; bottom: 18vh; width: min(36vw, 23rem); max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; border-radius: 0.75rem; background: #141820f5; box-shadow: 0 0.5rem 2rem #0009; }
+.player-audio-dialog h2 { margin: 0 0 0.25rem; font-size: 1rem; }
+.player-audio-dialog button { text-align: left; overflow-wrap: anywhere; scroll-margin-block: 0.5rem; }
 .player-error { position: absolute; top: 50%; left: 50%; width: min(80vw, 28rem); transform: translate(-50%, -50%); margin: 0; padding: 1rem; background: #111d; text-align: center; }
