@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { catalogError, movieDetail, popular, searchCatalog, type CatalogKind, type Movie } from './catalogApi';
+import { catalogError, historyChangedEvent, movieDetail, popular, recentHistory, searchCatalog, type CatalogKind, type Movie, type RecentTitle } from './catalogApi';
 import { flushSync } from 'react-dom';
 import { FullscreenPlayer, type PlayerHandle } from './FullscreenPlayer';
 import { SeriesCard } from './SeriesCard';
+import { WatchIndicator } from './WatchIndicator';
+import { watchLabel } from './watchProgress';
 
 const popularColumns = 6; // Keep in sync with .movie-grid.
 const searchColumns = 2; // Keep in sync with .movie-grid--search.
@@ -17,7 +19,7 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
   const [stream, setStream] = useState(0);
   const panel = useRef<HTMLElement>(null);
   const player = useRef<PlayerHandle>(null);
-  const [watching, setWatching] = useState(false);
+  const [watching, setWatching] = useState<number>();
   const returning = useRef(false);
 
   useEffect(() => {
@@ -43,7 +45,7 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
   }, [detail, error]);
 
   useLayoutEffect(() => {
-    if (!watching && returning.current) {
+    if (watching === undefined && returning.current) {
       returning.current = false;
       panel.current?.querySelector<HTMLElement>('[data-watch]')?.focus();
     }
@@ -51,14 +53,18 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
 
   const selected = detail?.streams[stream];
 
-  function watch() {
+  function watch(position: number) {
     // Mount synchronously so play() runs within the remote's OK activation.
-    flushSync(() => setWatching(true));
+    flushSync(() => setWatching(position));
     player.current?.start();
   }
 
-  if (watching && selected) return <FullscreenPlayer ref={player} stream={selected.url}
-    title={detail?.title ?? title} onClose={() => { returning.current = true; setWatching(false); }} />;
+  if (watching !== undefined && selected && detail) return <FullscreenPlayer ref={player} stream={selected.url}
+    title={detail.title} startAt={watching} watchTarget={{ id, video: detail.videoNumber }} onClose={progress => {
+      if (progress) setDetail(previous => previous && { ...previous, progress });
+      returning.current = true;
+      setWatching(undefined);
+    }} />;
 
   const cover = detail?.poster ?? poster;
   const synopsis = detail?.plot || plot;
@@ -67,9 +73,10 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
     <section ref={panel} className="movie-detail" aria-labelledby="movie-heading">
       <button type="button" data-back onClick={onBack}>← К фильмам</button>
       <div className="movie-detail-grid">
-        <div className="movie-detail-poster" aria-hidden="true">
-          <span>🎬</span>
+        <div className="movie-detail-poster">
+          <span aria-hidden="true">🎬</span>
           {cover && <img key={cover} src={cover} alt="" onError={event => { event.currentTarget.hidden = true; }} />}
+          <WatchIndicator progress={detail?.progress} />
         </div>
         <div className="movie-detail-info">
           <h2 id="movie-heading">{detail?.title ?? title}</h2>
@@ -78,7 +85,7 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
           {error && <><p role="status">{error}</p><button type="button" data-retry onClick={() => { setError(''); setAttempt(value => value + 1); }}>Повторить</button></>}
           {detail && !selected && <p role="status">У этого фильма нет доступного HTTPS HLS-потока.</p>}
           {selected && <div className="movie-actions">
-            <button type="button" data-watch onClick={watch}>Смотреть</button>
+            <button type="button" data-watch onClick={() => watch(detail.progress.position)}>{watchLabel(detail.progress)}</button>
             {detail.streams.length > 1 && <button type="button" onClick={() => setStream(value => (value + 1) % detail.streams.length)}>Другой вариант видео</button>}
           </div>}
           {facts.length > 0 && <dl className="movie-facts">
@@ -108,7 +115,13 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
   const [matches, setMatches] = useState<{ kind: CatalogKind; query: string; items: Movie[] }>();
   const suggestionsList = useRef<HTMLUListElement>(null);
   const columns = query ? searchColumns : popularColumns;
-  const [selected, setSelected] = useState<Movie>();
+  const [selected, setSelected] = useState<{ item: Movie; kind: CatalogKind; recentKey?: string }>();
+  const [recent, setRecent] = useState<RecentTitle[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const historyVisible = !query && !selected;
+  const recentRow = useRef<HTMLDivElement>(null);
+  const recentCards = useRef(new Map<string, HTMLButtonElement>());
+  const recentFocus = useRef<string | undefined>(undefined);
   const [page, setPage] = useState(0);
   const [more, setMore] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -157,7 +170,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
         return true;
       });
       if (added.length && document.activeElement !== searchInput.current && !suggestionsList.current?.contains(document.activeElement) &&
-        !sectionButtons.current?.contains(document.activeElement) && (next === 1 || document.activeElement === loadButton.current)) focusId.current = added[0].id;
+        !sectionButtons.current?.contains(document.activeElement) && !recentRow.current?.contains(document.activeElement) && (next === 1 || document.activeElement === loadButton.current)) focusId.current = added[0].id;
       itemsRef.current = [...itemsRef.current, ...added];
       setItems(itemsRef.current);
       setPage(next);
@@ -174,6 +187,24 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     void load(1);
     return () => { trigger.current?.abort(); trigger.current = null; };
   }, []);
+
+  useEffect(() => {
+    const refreshHistory = () => setHistoryVersion(value => value + 1);
+    window.addEventListener(historyChangedEvent, refreshHistory);
+    return () => window.removeEventListener(historyChangedEvent, refreshHistory);
+  }, []);
+
+  useEffect(() => {
+    if (!historyVisible) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 50_000);
+    void recentHistory(controller.signal).then(result => {
+      if (!controller.signal.aborted) setRecent(result);
+    }).catch(() => {
+      // History is optional; the main catalog still works if it is unavailable.
+    }).finally(() => clearTimeout(timer));
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [historyVisible, historyVersion]);
 
   function changeFeed(value: string, activeKind = kind) {
     trigger.current?.abort();
@@ -217,14 +248,21 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
 
   useLayoutEffect(() => {
     if (selected) return;
+    const historyId = recentFocus.current;
+    if (historyId) {
+      recentFocus.current = undefined;
+      focusId.current = undefined;
+      focus(recentCards.current.get(historyId) ?? searchButton.current);
+      return;
+    }
     const id = focusId.current;
     if (id) {
       focusId.current = undefined;
       focus(cards.current.get(id) ?? searchButton.current);
     } else if (document.activeElement === document.body) {
-      focus(cards.current.get(items[0]?.id) ?? loadButton.current ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+      focus(recentRow.current?.querySelector('button') ?? cards.current.get(items[0]?.id) ?? loadButton.current ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
     }
-  }, [items, selected, busy]);
+  }, [items, selected, busy, recent]);
 
   function searchKey(event: KeyboardEvent<HTMLFormElement>) {
     if (event.nativeEvent.isComposing || composing.current) { event.stopPropagation(); return; }
@@ -253,7 +291,11 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     event.preventDefault();
     const column = index % columns;
     if (key === 'ArrowUp' && index < columns) {
-      focus(sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+      const historyButtons = recentRow.current?.querySelectorAll('button');
+      const count = historyButtons?.length ?? 0;
+      const lastRowStart = Math.floor((count - 1) / popularColumns) * popularColumns;
+      focus(historyButtons?.[Math.min(lastRowStart + column, count - 1)]
+        ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
       return;
     }
     if (key === 'ArrowDown' && index + columns >= items.length) {
@@ -267,10 +309,33 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     focus(cards.current.get(items[next]?.id));
   }
 
+  function recentKey(event: KeyboardEvent, index: number) {
+    const { key } = event;
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
+    event.preventDefault();
+    const buttons = recentRow.current?.querySelectorAll('button');
+    if (!buttons?.length) return;
+    const column = index % popularColumns;
+    if (key === 'ArrowUp') {
+      focus(buttons[index - popularColumns] ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+    } else if (key === 'ArrowDown') {
+      const nextRow = index - column + popularColumns;
+      if (nextRow < buttons.length) focus(buttons[Math.min(index + popularColumns, buttons.length - 1)]);
+      else focus(cards.current.get(items[Math.min(column, items.length - 1)]?.id) ?? loadButton.current);
+    } else if (key === 'ArrowLeft' && column > 0) focus(buttons[index - 1]);
+    else if (key === 'ArrowRight' && column < popularColumns - 1) focus(buttons[index + 1]);
+  }
+
   function closeMovie() {
-    focusId.current = selected?.id;
+    recentFocus.current = selected?.recentKey;
+    focusId.current = selected?.item.id;
     setSelected(undefined);
   }
+
+  const recentEpisode = selected?.kind === 'serial'
+    ? recent.find(entry => entry.kind === 'serial' && entry.id === selected.item.id) : undefined;
+  const lastEpisode = recentEpisode?.season !== undefined && recentEpisode.episode !== undefined
+    ? { season: recentEpisode.season, episode: recentEpisode.episode } : undefined;
 
   if (selected) return (
     <div onKeyDown={event => {
@@ -280,7 +345,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
         if (!event.repeat) closeMovie();
       }
     }}>
-      {kind === 'movie' ? <MovieCard {...selected} onBack={closeMovie} /> : <SeriesCard {...selected} onBack={closeMovie} />}
+      {selected.kind === 'movie' ? <MovieCard {...selected.item} onBack={closeMovie} /> : <SeriesCard {...selected.item} lastEpisode={lastEpisode} onBack={closeMovie} />}
     </div>
   );
 
@@ -311,7 +376,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
           {suggestions.length > 0 && <ul ref={suggestionsList} className="search-suggestions" aria-label="Подсказки по названию">
             {suggestions.map((item, index) => <li key={`${item.id}-${index}`}><button type="button"
               onMouseDown={event => event.preventDefault()}
-              onClick={() => { setSuggestionsOpen(false); setSelected(item); }}>
+              onClick={() => { setSuggestionsOpen(false); setSelected({ item, kind }); }}>
               <span>{item.title}</span>{item.year ? <small>{item.year}</small> : null}
             </button></li>)}
           </ul>}
@@ -328,18 +393,34 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
             focus(buttons[index + (event.key === 'ArrowLeft' ? -1 : 1)]);
           } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             event.preventDefault();
-            focus(event.key === 'ArrowUp' ? searchButton.current : cards.current.get(items[0]?.id) ?? loadButton.current);
+            focus(event.key === 'ArrowUp' ? searchButton.current : recentRow.current?.querySelector('button') ?? cards.current.get(items[0]?.id) ?? loadButton.current);
           }
         }}>
         {kinds.map(section => <button key={section} type="button" aria-pressed={kind === section}
           onClick={() => switchSection(section)}>{sections[section]}</button>)}
       </div>
       <h2 id="catalog-heading">{query ? `${sections[kind]}: «${query}»` : sections[kind]}</h2>
+      {!query && recent.length > 0 && <section aria-labelledby="recent-heading">
+        <h3 id="recent-heading">Недавно смотрели</h3>
+        <div ref={recentRow} className="movie-grid">
+          {recent.map((item, index) => {
+            const key = `${item.kind}:${item.id}`;
+            const episode = item.kind === 'serial' && item.episode && item.episode > 0
+              ? `${item.season && item.season > 0 ? `Сезон ${item.season} · ` : ''}Серия ${item.episode}` : undefined;
+            return <button key={key} type="button" className="movie-tile"
+              ref={node => { if (node) recentCards.current.set(key, node); else recentCards.current.delete(key); }}
+              onKeyDown={event => recentKey(event, index)} onClick={() => setSelected({ item, kind: item.kind, recentKey: key })}>
+              {item.poster ? <img src={item.poster} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : <span className="poster-placeholder" aria-hidden="true">🎬</span>}
+              <span className="movie-tile-label"><span>{item.title}</span><small>{episode ?? (item.kind === 'serial' ? 'Сериал' : item.year || 'Фильм')}</small></span>
+            </button>;
+          })}
+        </div>
+      </section>}
       {!query && <h3>Популярное</h3>}
       <div className={query ? 'movie-grid movie-grid--search' : 'movie-grid'} onKeyDown={event => { if (event.defaultPrevented) event.stopPropagation(); }}>
         {items.map((item, index) => <button key={item.id} type="button" className="movie-tile"
           ref={node => { if (node) cards.current.set(item.id, node); else cards.current.delete(item.id); }}
-          onKeyDown={event => gridKey(event, index)} onClick={() => setSelected(item)}>
+          onKeyDown={event => gridKey(event, index)} onClick={() => setSelected({ item, kind })}>
           {item.poster ? <img src={item.poster} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : <span className="poster-placeholder" aria-hidden="true">🎬</span>}
           <span className="movie-tile-label"><span>{item.title}</span>{item.year ? <small>{item.year}</small> : null}</span>
         </button>)}

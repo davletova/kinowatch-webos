@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { movieDetail, popular, searchCatalog, seriesDetail } from '../src/catalogApi';
+import { lastSeriesEpisode, markWatchTime, movieDetail, popular, recentHistory, searchCatalog, seriesDetail } from '../src/catalogApi';
 import series from './fixtures/series-contract.json';
 
 vi.mock('../src/deviceAuth', () => ({
+  sessionRevision: () => 1,
   withSession: (callback: (session: { access: string }) => Promise<Response>) => callback({ access: 'fixture' }),
   SignInRequired: class extends Error {},
   SessionRefreshFailed: class extends Error {},
@@ -88,12 +89,74 @@ describe('KinoPub catalog', () => {
     expect(unavailable.streams).toEqual([]);
   });
 
+  it('loads all recent pages without a six-title cap and deduplicates titles', async () => {
+    const now = new Date('2026-08-31T12:00:00Z');
+    const last_seen = Date.parse('2026-08-20T12:00:00Z') / 1000;
+    const request = vi.fn(async (url: URL) => Response.json(url.searchParams.get('page') === '1' ? {
+      history: [
+        { item: { id: 2, type: 'serial', title: 'Сериал' }, last_seen, media: { snumber: 2, number: 3 } },
+        { item: { id: 1, type: 'movie', title: 'Фильм' }, last_seen },
+      ], pagination: { current: 1, total: 3 },
+    } : {
+      history: [
+        { item: { id: 2, type: 'serial' }, last_seen, media: { snumber: 1, number: 1 } },
+        ...Array.from({ length: 10 }, (_, index) => ({ item: { id: index + 10, type: 'movie' }, last_seen })),
+        { item: { id: 90, type: 'movie' }, last_seen: Date.parse('2026-07-30T12:00:00Z') / 1000 },
+      ], pagination: { current: 2, total: 3 },
+    }));
+    vi.stubGlobal('fetch', request);
+    const result = await recentHistory(new AbortController().signal, now);
+    expect(request.mock.calls[0][0].pathname).toBe('/v1/history');
+    expect(request.mock.calls.map(([url]) => url.searchParams.get('page'))).toEqual(['1', '2']);
+    expect(result).toHaveLength(12);
+    expect(result[0]).toMatchObject({ id: '2', kind: 'serial', season: 2, episode: 3 });
+    expect(result[1]).toMatchObject({ id: '1', kind: 'movie' });
+    expect(result[2].id).toBe('10');
+  });
+
+  it('finds the last episode for a series across history pages without a date cutoff', async () => {
+    const request = vi.fn(async (url: URL) => Response.json(url.searchParams.get('page') === '1' ? {
+      history: [{ item: { id: 8, type: 'serial' }, media: { snumber: 1, number: 7 } }],
+      pagination: { current: 1, total: 3 },
+    } : {
+      history: [
+        { item: { id: 5, type: 'serial' }, last_seen: 100, media: { snumber: 2, number: 3 } },
+        { item: { id: 5, type: 'serial' }, last_seen: 50, media: { snumber: 3, number: 8 } },
+      ], pagination: { current: 2, total: 3 },
+    }));
+    vi.stubGlobal('fetch', request);
+    expect(await lastSeriesEpisode('5', new AbortController().signal)).toEqual({ season: 2, episode: 3 });
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes movie and episode positions to the account in call order', async () => {
+    const request = vi.fn(async (_url: URL) => Response.json({ status: 200 }));
+    vi.stubGlobal('fetch', request);
+    await Promise.all([markWatchTime({ id: '1', video: 1 }, 123.6), markWatchTime({ id: '2', video: 4, season: 2 }, 211)]);
+    const [film, episode] = request.mock.calls.map(([url]) => url);
+    expect(film.pathname).toBe('/v1/watching/marktime');
+    expect(Object.fromEntries(film.searchParams)).toMatchObject({ id: '1', video: '1', time: '123' });
+    expect(film.searchParams.has('season')).toBe(false);
+    expect(Object.fromEntries(episode.searchParams)).toMatchObject({ id: '2', video: '4', season: '2', time: '211' });
+  });
+
+  it('limits flat history to one calendar month and excludes undated entries', async () => {
+    const now = new Date('2026-03-31T12:00:00Z');
+    const cutoff = Date.parse('2026-02-28T12:00:00Z') / 1000;
+    vi.stubGlobal('fetch', async () => Response.json({ items: [
+      { id: 1, type: 'movie', title: 'Фильм', last_seen: cutoff },
+      { id: 2, type: 'movie', last_seen: cutoff - 1 },
+      { id: 3, type: 'movie' },
+    ] }));
+    expect(await recentHistory(new AbortController().signal, now)).toMatchObject([{ id: '1', kind: 'movie' }]);
+  });
+
   it('loads the description and playback candidates from the film card', async () => {
     vi.stubGlobal('fetch', async () => Response.json({ item: {
       id: '129274', title: 'Фильм', subname: 'Movie', plot: 'Описание', year: 2020,
       posters: { medium: 'https://example.test/medium.jpg', big: 'https://example.test/big.jpg' },
       genres: [{ title: 'Драма' }], countries: [{ title: 'США' }], director: 'Режиссёр', cast: 'Актёр',
-      imdb_rating: 8.2, kinopoisk_rating: 0, duration: { total: 7200 }, videos: [{ files: [
+      imdb_rating: 8.2, kinopoisk_rating: 0, duration: { total: 7200 }, videos: [{ watching: { status: 0, time: 1800 }, files: [
         { h: 2160, codec: 'hevc', url: { hls4: 'https://example.test/4k.m3u8' } },
         { h: 1080, codec: 'h264', url: { hls4: 'https://example.test/1080-hls4.m3u8' } },
         { h: 1080, codec: 'h264', url: { hls2: 'https://example.test/1080-hls2.m3u8' } },
@@ -102,6 +165,7 @@ describe('KinoPub catalog', () => {
     } }));
     const result = await movieDetail('129274', new AbortController().signal);
     expect(result.plot).toBe('Описание');
+    expect(result.progress).toEqual({ state: 'partial', position: 1800, percent: 25 });
     expect(result.poster).toBe('https://example.test/big.jpg');
     expect(result.originalTitle).toBe('Movie');
     expect(result.facts).toEqual([

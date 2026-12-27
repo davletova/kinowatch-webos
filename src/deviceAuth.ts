@@ -53,6 +53,7 @@ const listeners = new Set<() => void>();
 let pending: { generation: number; promise: Promise<Session> } | undefined;
 
 export function loadSession() { return current; }
+export function sessionRevision() { return generation; }
 
 export function subscribeSession(listener: () => void) {
   listeners.add(listener);

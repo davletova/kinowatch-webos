@@ -47,7 +47,7 @@ video[hidden] { display: none; }
 .movie-tile img, .poster-placeholder { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: #101827; border-radius: 0.2rem; }
 .poster-placeholder { display: grid; place-items: center; }
 .movie-detail-grid { display: grid; grid-template-columns: minmax(0, 27%) minmax(0, 1fr); align-items: start; gap: 1.65rem; margin-block: 1.25rem; }
-.movie-detail-poster { display: grid; place-items: center; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 0.6rem; background: #22314a; }
+.movie-detail-poster { position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 0.6rem; background: #22314a; }
 .movie-detail-poster > * { grid-area: 1 / 1; }
 .movie-detail-poster img { width: 100%; height: 100%; object-fit: cover; }
 .movie-detail-info h2 { margin: 0; line-height: 1.2; }
@@ -63,12 +63,16 @@ video[hidden] { display: none; }
 .movie-synopsis:focus { outline: 2px solid #a7f3d0; outline-offset: 4px; }
 .series-synopsis { color: #e2e8f0; max-width: 70ch; white-space: pre-line; }
 .series-seasons { flex-wrap: wrap; }
-.series-episodes { list-style: none; padding: 0; display: grid; gap: .75rem; }
-.series-episode { display: grid; grid-template-columns: minmax(0, 10rem) minmax(0, 1fr); align-items: center; gap: 1rem; width: 100%; text-align: left; scroll-margin-block: .75rem; border: 2px solid #a7f3d0; background: transparent; color: inherit; }
+.series-episodes { list-style: none; display: flex; gap: 1rem; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .5rem .5rem .75rem; scroll-padding-inline: .5rem; scrollbar-color: #62728f #182337; }
+.series-episodes > li { flex: 0 0 min(10rem, 65vw); min-width: 0; }
+.series-episode { display: grid; grid-template-rows: auto 1fr; align-items: start; gap: .6rem; width: 100%; height: 100%; padding: .5rem; text-align: left; border: 2px solid #a7f3d0; background: transparent; color: inherit; }
 .series-episode > span:last-child { display: grid; gap: .25rem; overflow-wrap: anywhere; }
-.series-thumbnail { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .4rem; background: #22314a; }
+.series-thumbnail { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .4rem; background: #22314a; }
 .series-thumbnail > * { grid-area: 1 / 1; }
 .series-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+.watch-indicator { position: absolute; inset: auto 0 0; height: .22rem; background: #101827c9; }
+.watch-progress-fill { display: block; height: 100%; background: #a7f3d0; }
+.watch-badge { position: absolute; inset: .35rem auto auto .35rem; padding: .18rem .4rem; border-radius: .3rem; background: #173c36; color: #d3ffe9; font-size: .58rem; }
 
 .fullscreen-player {
   --player-button-size: 2.025rem;
@@ -87,10 +91,13 @@ video[hidden] { display: none; }
 .player-bottom { bottom: 0; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 1.25rem; padding-block: 8vh 6vh; background: linear-gradient(transparent, #000d); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .player-actions { display: flex; align-items: center; gap: 0.9rem; }
 .player-actions button { background: #20232bbb; color: #fff; font-size: 0.8rem; }
-.player-actions .player-back { display: grid; place-items: center; width: var(--player-button-size); height: var(--player-button-size); border-radius: 50%; padding: 0; }
+.player-actions :is(.player-back, .player-restart) { display: grid; place-items: center; width: var(--player-button-size); height: var(--player-button-size); border-radius: 50%; padding: 0; }
+.player-actions .player-restart { background: #fff; color: #08090b; }
+.player-restart svg { display: block; width: 82%; height: 82%; }
 .player-back span { display: inline-block; transform: scale(1.2); }
 .player-title { display: grid; text-align: right; text-shadow: 0 1px 5px #000; }
 .player-title small { font-size: 0.65rem; }
+.player-transport { display: flex; align-items: center; gap: .75rem; }
 .player-toggle { display: grid; place-items: center; width: var(--player-button-size); height: var(--player-button-size); border-radius: 50%; padding: 0; background: transparent; color: #08090b; }
 .player-toggle svg { display: block; width: 100%; height: 100%; }
 .player-track { position: relative; height: 0.15rem; border-radius: 1rem; background: #aab8c5a6; }

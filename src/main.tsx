@@ -39,7 +39,7 @@ function App() {
       const direction = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!direction) return;
       if (event.target instanceof HTMLInputElement && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, input, summary, [data-tv-focus]')).filter(control => control.getClientRects().length > 0);
+      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button, input, summary, [data-tv-focus]')).filter(control => !control.matches(':disabled') && control.getClientRects().length > 0);
       const index = controls.indexOf(event.target as HTMLElement);
       if (index < 0) return;
       const next = controls[index + direction];
