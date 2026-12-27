@@ -18,6 +18,6 @@
   const control = lines.map(absolute).join('\n');
   const filtered = lines.filter(line => !isAudio(line) || isZhivov(line)).map(line => absolute(isAudio(line)
     ? `${line.replace(/,(?:DEFAULT|AUTOSELECT)=(?:YES|NO)/g, '')},DEFAULT=YES,AUTOSELECT=YES` : line)).join('\n');
-  copy(JSON.stringify({ control, filtered }));
-  console.info('Два плейлиста скопированы. Не вставляй их в чат; используй pbpaste в Терминале.');
+  window.__kinoHlsTest = JSON.stringify({ control, filtered });
+  console.info('Два плейлиста готовы к отправке на локальный сервер.');
 })().catch(error => console.warn(error.message));

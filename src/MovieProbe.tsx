@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { SessionRefreshFailed, SignInRequired, withSession } from './deviceAuth';
 import { PlaybackProbe } from './PlaybackProbe';
+import { HlsJsProbe } from './HlsJsProbe';
 
 type FileInfo = { codec?: string; h?: number; quality?: string; url?: Partial<Record<'hls4' | 'hls2' | 'hls', string>> };
 type ItemResponse = { item?: { title?: string; videos?: { files?: FileInfo[] }[] } };
@@ -47,6 +48,7 @@ export function MovieProbe() {
   const [busy, setBusy] = useState(false);
   const [movie, setMovie] = useState<{ title: string; streams: Stream[] } | null>(null);
   const [selected, setSelected] = useState(0);
+  const [useHlsJs, setUseHlsJs] = useState(false);
 
   function report(message: string) {
     setStatus(message);
@@ -79,7 +81,7 @@ export function MovieProbe() {
       if (!streams.length) { report('Не найден HTTPS HLS-поток. Для этого теста выберите фильм, а не сериал.'); return; }
       setSelected(0);
       setMovie({ title: item?.title || 'Фильм KinoPub', streams });
-      report('Поток получен. Нажмите «Запустить / продолжить».');
+      report('Поток получен. Выберите способ запуска.');
     } catch (error) {
       if (error instanceof SignInRequired) report('Сессии нет или KinoPub отклонил её продление. Войдите по коду.');
       else if (error instanceof SessionRefreshFailed) report('Не удалось продлить сессию. Она сохранена; попробуйте ещё раз.');
@@ -101,8 +103,12 @@ export function MovieProbe() {
       {movie && <>
         <h3>{movie.title}</h3>
         <p>Поток {selected + 1} из {movie.streams.length}: {movie.streams[selected].label}</p>
-        {movie.streams.length > 1 && <button type="button" onClick={() => setSelected(index => (index + 1) % movie.streams.length)}>Следующий вариант потока</button>}
-        <PlaybackProbe key={selected} stream={movie.streams[selected].url} title="Воспроизведение KinoPub" />
+        <div className="probe-actions">
+          {movie.streams.length > 1 && <button type="button" onClick={() => setSelected(index => (index + 1) % movie.streams.length)}>Следующий вариант потока</button>}
+          <button type="button" onClick={() => setUseHlsJs(value => !value)}>{useHlsJs ? 'Вернуться к плееру LG' : 'Проверить аудио через hls.js'}</button>
+        </div>
+        {useHlsJs ? <HlsJsProbe key={selected} stream={movie.streams[selected].url} />
+          : <PlaybackProbe key={selected} stream={movie.streams[selected].url} title="Воспроизведение KinoPub" />}
       </>}
     </section>
   );
