@@ -76,6 +76,7 @@ video[hidden] { display: none; }
 
 .fullscreen-player {
   --player-button-size: 2.025rem;
+  --player-button-background: #20232bbb;
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -90,15 +91,14 @@ video[hidden] { display: none; }
 .player-top { top: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 2rem; padding-block: 4vh 8vh; background: linear-gradient(#000c, transparent); }
 .player-bottom { bottom: 0; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 1.25rem; padding-block: 8vh 6vh; background: linear-gradient(transparent, #000d); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .player-actions { display: flex; align-items: center; gap: 0.9rem; }
-.player-actions button { background: #20232bbb; color: #fff; font-size: 0.8rem; }
+.player-actions button { background: var(--player-button-background); color: #fff; font-size: 0.8rem; }
 .player-actions :is(.player-back, .player-restart) { display: grid; place-items: center; width: var(--player-button-size); height: var(--player-button-size); border-radius: 50%; padding: 0; }
-.player-actions .player-restart { background: #fff; color: #08090b; }
-.player-restart svg { display: block; width: 82%; height: 82%; }
-.player-back span { display: inline-block; transform: scale(1.2); }
+.player-restart svg { display: block; width: 90.2%; height: 90.2%; }
+.player-back span { display: inline-block; transform: scale(1.9008); }
 .player-title { display: grid; text-align: right; text-shadow: 0 1px 5px #000; }
 .player-title small { font-size: 0.65rem; }
 .player-transport { display: flex; align-items: center; gap: .75rem; }
-.player-toggle { display: grid; place-items: center; width: var(--player-button-size); height: var(--player-button-size); border-radius: 50%; padding: 0; background: transparent; color: #08090b; }
+.player-toggle { display: grid; place-items: center; width: var(--player-button-size); height: var(--player-button-size); border-radius: 50%; padding: 0; background: var(--player-button-background); color: #fff; }
 .player-toggle svg { display: block; width: 100%; height: 100%; }
 .player-track { position: relative; height: 0.15rem; border-radius: 1rem; background: #aab8c5a6; }
 .player-track-fill { height: 100%; background: #eef4fa; }

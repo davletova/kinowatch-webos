@@ -67,14 +67,19 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
 
   function stopTimer() { window.clearTimeout(timer.current); }
 
+  function hide() {
+    stopTimer();
+    audioOpen.current = false;
+    setAudioMenu(false);
+    surface.current?.focus({ preventScroll: true });
+    setVisible(false);
+  }
+
   function hideLater() {
     stopTimer();
     const player = video.current;
     if (audioOpen.current || !player || player.paused || player.error) return;
-    timer.current = window.setTimeout(() => {
-      surface.current?.focus({ preventScroll: true });
-      setVisible(false);
-    }, 3500);
+    timer.current = window.setTimeout(hide, 3500);
   }
 
   function show() { setVisible(true); hideLater(); }
@@ -289,13 +294,19 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
   function keyDown(event: KeyboardEvent<HTMLElement>) {
     const { key, keyCode } = event;
     const back = ['Escape', 'Back', 'GoBack', 'BrowserBack'].includes(key) || keyCode === 461;
+    if (!visible || back) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        if (visible) hide();
+        else show();
+      }
+      return;
+    }
     if (audioOpen.current) {
       event.stopPropagation();
       const buttons = Array.from(audioDialog.current?.querySelectorAll('button') ?? []);
-      if (back) {
-        event.preventDefault();
-        if (!event.repeat) closeAudio();
-      } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(key)) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(key)) {
         event.preventDefault();
         if (key !== 'ArrowLeft' && key !== 'ArrowRight' && buttons.length) {
           const direction = key === 'ArrowUp' || (key === 'Tab' && event.shiftKey) ? -1 : 1;
@@ -305,15 +316,6 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
           next.scrollIntoView({ block: 'nearest' });
         }
       } else if (event.repeat && (key === 'Enter' || keyCode === 13)) event.preventDefault();
-      return;
-    }
-    if (back) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) {
-        if (visible) closePlayer();
-        else show();
-      }
       return;
     }
     const playPause = key === 'MediaPlayPause' || keyCode === 179;
@@ -330,14 +332,11 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
       event.stopPropagation();
       if (event.repeat) return;
       show();
-      if (!visible) return;
       const left = key === 'ArrowLeft' || keyCode === 37;
-      if (event.target === nextButton.current) {
-        if (left) toggleButton.current?.focus({ preventScroll: true });
-        return;
-      }
-      if (event.target === backButton.current || event.target === restartButton.current) {
-        (left ? backButton.current : restartButton.current)?.focus({ preventScroll: true });
+      const topButtons = [backButton.current, restartButton.current, nextButton.current].filter(Boolean);
+      const topIndex = topButtons.indexOf(event.target as HTMLButtonElement);
+      if (topIndex !== -1) {
+        topButtons[topIndex + (left ? -1 : 1)]?.focus({ preventScroll: true });
         return;
       }
       if (event.target instanceof Node && audioRow.current?.contains(event.target)) {
@@ -346,6 +345,7 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
         buttons[index + (left ? -1 : 1)]?.focus();
         return;
       }
+      if (event.target !== toggleButton.current) return;
       const player = video.current;
       if (!player || player.error) return;
       const delta = left ? -10 : 10;
@@ -356,28 +356,24 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
       }
       return;
     }
-    const arrow = key === 'ArrowUp' || key === 'ArrowDown';
-    if (!ok && !arrow) { show(); return; }
-    event.stopPropagation();
-    if (ok && event.repeat) { event.preventDefault(); return; }
-    if (!visible || event.target === surface.current) {
-      event.preventDefault();
-      if (ok) toggle();
-      else show();
-      return;
-    }
+    const up = key === 'ArrowUp' || keyCode === 38;
+    const down = key === 'ArrowDown' || keyCode === 40;
     show();
-    if (!arrow) return; // Visible buttons use native OK activation.
+    if (!ok && !up && !down) return;
+    event.stopPropagation();
+    if (ok) {
+      if (event.repeat) event.preventDefault();
+      return; // Visible buttons use native OK activation.
+    }
     event.preventDefault();
     const target = event.target;
     const inAudio = target instanceof Node && audioRow.current?.contains(target);
     const audioEntry = audioRow.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
       ?? audioRow.current?.querySelector<HTMLButtonElement>('button');
-    const next = key === 'ArrowDown'
-      ? target === toggleButton.current ? audioEntry ?? nextButton.current
-        : target === backButton.current ? nextButton.current ?? toggleButton.current
-        : target === restartButton.current ? toggleButton.current : target === nextButton.current ? audioEntry : null
-      : inAudio ? toggleButton.current : target === toggleButton.current || target === nextButton.current ? backButton.current : null;
+    const inTop = target === backButton.current || target === restartButton.current || target === nextButton.current;
+    const next = down
+      ? inTop ? toggleButton.current : target === toggleButton.current ? audioEntry : null
+      : inAudio ? toggleButton.current : target === toggleButton.current ? backButton.current : null;
     next?.focus({ preventScroll: true });
   }
 
@@ -413,10 +409,18 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
               <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
                 <path d="M29 40A17 17 0 1 1 39 32" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />
                 <path d="M34 28L44 34L35 38Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-                <circle cx="24" cy="24" r="10.5" fill="currentColor" />
-                <path d="M21 19L28 24L21 29Z" fill="#fff" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+                <path d="M19.5 17L30.5 24L19.5 31Z" fill="currentColor" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
               </svg>
             </button>
+            {onNextEpisode && <button type="button" className="player-toggle" ref={nextButton}
+              aria-label="Следующая серия" title="Следующая серия" onClick={() => onNextEpisode(recorder.current?.flush())}>
+              <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+                <g transform="translate(24 24) scale(0.837) translate(-24 -24)" fill="currentColor">
+                  <path d="M14 15.5Q14 11.5 17.5 14L27.5 21.5Q31 24 27.5 26.5L17.5 34Q14 36.5 14 32.5Z" />
+                  <rect x="30" y="12" width="4.5" height="24" rx="2.25" />
+                </g>
+              </svg>
+            </button>}
           </div>
           <div className="player-title"><strong>{title}</strong>{subtitle && <small>{subtitle}</small>}</div>
         </header>
@@ -426,20 +430,11 @@ export function FullscreenPlayer({ stream, title, subtitle, startAt = 0, watchTa
             <button type="button" className="player-toggle" ref={toggleButton}
               aria-label={error ? 'Повторить воспроизведение' : paused ? 'Воспроизвести' : 'Пауза'} onClick={toggle}>
               <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-                <circle cx="24" cy="24" r="24" fill="#fff" />
                 {error || paused
-                  ? <path d="M18 13.5Q18 12 19.5 13L33 23Q34.5 24 33 25L19.5 35Q18 36 18 34.5Z" fill="currentColor" />
-                  : <path d="M19 14V34M29 14V34" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />}
+                  ? <path d="M18 15.5Q18 11.5 21.5 13.5L32 21.5Q35.5 24 32 26.5L21.5 34.5Q18 36.5 18 32.5Z" transform="translate(24 24) scale(1.2) translate(-24 -24)" fill="currentColor" />
+                  : <path d="M19 14V34M29 14V34" transform="translate(24 24) scale(1.1) translate(-24 -24)" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />}
               </svg>
             </button>
-            {onNextEpisode && <button type="button" className="player-toggle" ref={nextButton}
-              aria-label="Следующая серия" title="Следующая серия" onClick={() => onNextEpisode(recorder.current?.flush())}>
-              <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-                <circle cx="24" cy="24" r="24" fill="#fff" />
-                <path d="M14 13Q14 12 15.5 13L29 23Q30.5 24 29 25L15.5 35Q14 36 14 34.5Z" fill="currentColor" />
-                <rect x="30" y="12" width="4.5" height="24" rx="1.5" fill="currentColor" />
-              </svg>
-            </button>}
           </div>
           <span>{time(timing.position)}</span>
           <div className="player-track" role="progressbar" aria-label="Прогресс просмотра" aria-valuenow={Math.round(percent)}>
