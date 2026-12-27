@@ -61,6 +61,14 @@ describe('KinoPub catalog', () => {
     expect(result.more).toBe(true);
   });
 
+  it('searches both titles from the recent section and keeps their kinds', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ items: [
+      { id: 1, type: 'movie' }, { id: 2, type: 'serial' }, { id: 3, type: 'concert' },
+    ] }));
+    const result = await searchCatalog(undefined, 'Тест', 1, new AbortController().signal);
+    expect(result.items.map(({ id, kind }) => [id, kind])).toEqual([['1', 'movie'], ['2', 'serial']]);
+  });
+
   it('filters series from search without stopping on a movie-only page', async () => {
     const request = vi.fn(async (url: URL) => Response.json(series.searchPages[Number(url.searchParams.get('page')) - 1]));
     vi.stubGlobal('fetch', request);
@@ -102,13 +110,15 @@ describe('KinoPub catalog', () => {
         { item: { id: 2, type: 'serial' }, last_seen, media: { snumber: 1, number: 1 } },
         ...Array.from({ length: 10 }, (_, index) => ({ item: { id: index + 10, type: 'movie' }, last_seen })),
         { item: { id: 90, type: 'movie' }, last_seen: Date.parse('2026-07-30T12:00:00Z') / 1000 },
+        { item: { id: 91, type: 'movie' }, last_seen: Date.parse('2026-06-29T12:00:00Z') / 1000 },
       ], pagination: { current: 2, total: 3 },
     }));
     vi.stubGlobal('fetch', request);
     const result = await recentHistory(new AbortController().signal, now);
     expect(request.mock.calls[0][0].pathname).toBe('/v1/history');
     expect(request.mock.calls.map(([url]) => url.searchParams.get('page'))).toEqual(['1', '2']);
-    expect(result).toHaveLength(12);
+    expect(result).toHaveLength(13);
+    expect(result[result.length - 1].id).toBe('90');
     expect(result[0]).toMatchObject({ id: '2', kind: 'serial', season: 2, episode: 3 });
     expect(result[1]).toMatchObject({ id: '1', kind: 'movie' });
     expect(result[2].id).toBe('10');
@@ -140,9 +150,9 @@ describe('KinoPub catalog', () => {
     expect(Object.fromEntries(episode.searchParams)).toMatchObject({ id: '2', video: '4', season: '2', time: '211' });
   });
 
-  it('limits flat history to one calendar month and excludes undated entries', async () => {
-    const now = new Date('2026-03-31T12:00:00Z');
-    const cutoff = Date.parse('2026-02-28T12:00:00Z') / 1000;
+  it('limits flat history to two calendar months and excludes undated entries', async () => {
+    const now = new Date('2026-08-31T12:00:00Z');
+    const cutoff = Date.parse('2026-06-30T12:00:00Z') / 1000;
     vi.stubGlobal('fetch', async () => Response.json({ items: [
       { id: 1, type: 'movie', title: 'Фильм', last_seen: cutoff },
       { id: 2, type: 'movie', last_seen: cutoff - 1 },

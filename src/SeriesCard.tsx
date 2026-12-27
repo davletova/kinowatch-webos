@@ -110,7 +110,7 @@ export function SeriesCard({ id, title, poster, plot, year, onBack, lastEpisode 
     <section ref={panel} className="movie-detail" aria-labelledby="series-heading"
       onKeyDownCapture={event => { if (detail && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) navigated.current = true; }}
       onClickCapture={() => { if (detail) navigated.current = true; }}>
-      <button type="button" data-series-back onClick={onBack}>← К сериалам</button>
+      <button type="button" data-series-back onClick={onBack}>← В каталог</button>
       <div className="movie-detail-grid">
         <div className="movie-detail-poster" aria-hidden="true">
           <span>🎬</span>

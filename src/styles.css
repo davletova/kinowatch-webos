@@ -25,7 +25,7 @@ button:focus, input:focus, summary:focus { outline: 4px solid #fff; outline-offs
 video { display: block; width: min(100%, 56vh); aspect-ratio: 16 / 9; margin-top: 1rem; background: #000; }
 section ol { font-size: 0.65rem; }
 video[hidden] { display: none; }
-.catalog-sections { display: flex; gap: .75rem; margin-bottom: 1.25rem; }
+.catalog-sections { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.25rem; }
 .catalog-sections button[aria-pressed='true'] { background: #eef4fa; color: #101827; }
 .catalog-toolbar { display: flex; align-items: stretch; gap: 1rem; margin-bottom: 1.25rem; }
 .catalog-search { position: relative; display: flex; align-items: stretch; flex: 1; min-width: 0; }

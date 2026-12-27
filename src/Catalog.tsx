@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { catalogError, historyChangedEvent, movieDetail, popular, recentHistory, searchCatalog, type CatalogKind, type Movie, type RecentTitle } from './catalogApi';
+import { catalogError, historyChangedEvent, movieDetail, popular, recentHistory, searchCatalog, type CatalogKind, type CatalogTitle, type Movie, type RecentTitle } from './catalogApi';
 import { flushSync } from 'react-dom';
 import { FullscreenPlayer, type PlayerHandle } from './FullscreenPlayer';
 import { SeriesCard } from './SeriesCard';
@@ -9,8 +9,9 @@ import { watchLabel } from './watchProgress';
 const popularColumns = 6; // Keep in sync with .movie-grid.
 const searchColumns = 2; // Keep in sync with .movie-grid--search.
 
-const sections = { movie: 'Фильмы', serial: 'Сериалы' } as const;
-const kinds = ['movie', 'serial'] as const;
+const sections = { recent: 'Недавно смотрели', movie: 'Фильмы', serial: 'Сериалы' } as const;
+const sectionOrder = ['recent', 'movie', 'serial'] as const;
+type Section = typeof sectionOrder[number];
 
 function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: () => void }) {
   const [detail, setDetail] = useState<Awaited<ReturnType<typeof movieDetail>>>();
@@ -71,7 +72,7 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
   const facts = detail?.facts.length ? detail.facts : year ? [['Год выхода', String(year)]] : [];
   return (
     <section ref={panel} className="movie-detail" aria-labelledby="movie-heading">
-      <button type="button" data-back onClick={onBack}>← К фильмам</button>
+      <button type="button" data-back onClick={onBack}>← В каталог</button>
       <div className="movie-detail-grid">
         <div className="movie-detail-poster">
           <span aria-hidden="true">🎬</span>
@@ -102,9 +103,10 @@ function MovieCard({ title, plot, onBack, id, poster, year }: Movie & { onBack: 
 }
 
 export function Catalog({ onSettings }: { onSettings: () => void }) {
-  const [kind, setKind] = useState<CatalogKind>('movie');
+  const [section, setSection] = useState<Section>('recent');
+  const kind = section === 'recent' ? undefined : section;
   const sectionButtons = useRef<HTMLDivElement>(null);
-  const [items, setItems] = useState<Movie[]>([]);
+  const [items, setItems] = useState<CatalogTitle[]>([]);
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
   const searchInput = useRef<HTMLInputElement>(null);
@@ -112,13 +114,16 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
   const composing = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const [matches, setMatches] = useState<{ kind: CatalogKind; query: string; items: Movie[] }>();
+  const [matches, setMatches] = useState<{ kind: CatalogKind | undefined; query: string; items: CatalogTitle[] }>();
   const suggestionsList = useRef<HTMLUListElement>(null);
   const columns = query ? searchColumns : popularColumns;
   const [selected, setSelected] = useState<{ item: Movie; kind: CatalogKind; recentKey?: string }>();
   const [recent, setRecent] = useState<RecentTitle[]>([]);
   const [historyVersion, setHistoryVersion] = useState(0);
-  const historyVisible = !query && !selected;
+  const isHistory = section === 'recent' && !query;
+  const historyVisible = isHistory && !selected;
+  const [historyBusy, setHistoryBusy] = useState(true);
+  const [historyError, setHistoryError] = useState('');
   const recentRow = useRef<HTMLDivElement>(null);
   const recentCards = useRef(new Map<string, HTMLButtonElement>());
   const recentFocus = useRef<string | undefined>(undefined);
@@ -131,11 +136,11 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
   const settings = useRef<HTMLButtonElement>(null);
   const focusId = useRef<string | undefined>(undefined);
   const trigger = useRef<AbortController | null>(null);
-  const itemsRef = useRef<Movie[]>([]);
+  const itemsRef = useRef<CatalogTitle[]>([]);
 
   const trimmedDraft = draft.trim();
   const suggestionQuery = suggestionsOpen && !isComposing && !selected && trimmedDraft.length >= 2 ? trimmedDraft : '';
-  const suggestions = suggestionQuery && matches?.kind === kind && matches.query === suggestionQuery ? matches.items : [];
+  const suggestions = suggestionQuery && matches && matches.kind === kind && matches.query === suggestionQuery ? matches.items : [];
 
   useEffect(() => {
     if (!suggestionQuery) return;
@@ -154,14 +159,18 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
   }, [kind, suggestionQuery]);
 
   async function load(next: number, activeQuery = query, activeKind = kind) {
-    if (trigger.current) return;
+    if (trigger.current || (!activeQuery && !activeKind)) return;
     const controller = new AbortController();
     trigger.current = controller;
     const timer = setTimeout(() => controller.abort(), 50_000);
     setBusy(true);
     setError('');
     try {
-      const result = await (activeQuery ? searchCatalog(activeKind, activeQuery, next, controller.signal) : popular(activeKind, next, controller.signal));
+      const result = !activeQuery && activeKind
+        ? await popular(activeKind, next, controller.signal).then(result => ({
+          ...result, items: result.items.map(item => ({ ...item, kind: activeKind })),
+        }))
+        : await searchCatalog(activeKind, activeQuery, next, controller.signal);
       if (trigger.current !== controller) return;
       const existing = new Set(itemsRef.current.map(item => item.id));
       const added = result.items.filter(item => {
@@ -184,7 +193,6 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
   }
 
   useEffect(() => {
-    void load(1);
     return () => { trigger.current?.abort(); trigger.current = null; };
   }, []);
 
@@ -198,15 +206,21 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     if (!historyVisible) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 50_000);
+    let active = true;
+    setHistoryBusy(true);
+    setHistoryError('');
     void recentHistory(controller.signal).then(result => {
-      if (!controller.signal.aborted) setRecent(result);
-    }).catch(() => {
-      // History is optional; the main catalog still works if it is unavailable.
-    }).finally(() => clearTimeout(timer));
-    return () => { controller.abort(); clearTimeout(timer); };
+      if (active) setRecent(result);
+    }).catch(error => {
+      if (active) setHistoryError(catalogError(error));
+    }).finally(() => {
+      clearTimeout(timer);
+      if (active) setHistoryBusy(false);
+    });
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
   }, [historyVisible, historyVersion]);
 
-  function changeFeed(value: string, activeKind = kind) {
+  function changeFeed(value: string, activeSection = section) {
     trigger.current?.abort();
     trigger.current = null;
     focusId.current = undefined;
@@ -215,15 +229,18 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     setPage(0);
     setMore(true);
     setQuery(value);
-    void load(1, value, activeKind);
+    setBusy(false);
+    setError('');
+    void load(1, value, activeSection === 'recent' ? undefined : activeSection);
   }
 
-  function switchSection(next: CatalogKind) {
-    if (kind === next) return;
+  function switchSection(next: Section) {
+    if (section === next && (next !== 'recent' || !query)) return;
     setSuggestionsOpen(false);
     setMatches(undefined);
-    setKind(next);
-    changeFeed(query, next);
+    setSection(next);
+    if (next === 'recent') setDraft('');
+    changeFeed(next === 'recent' ? '' : query, next);
   }
 
   function submitSearch(event: FormEvent) {
@@ -234,7 +251,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     changeFeed(trimmedDraft);
   }
 
-  function returnToPopular() {
+  function clearSearch() {
     setSuggestionsOpen(false);
     setDraft('');
     focus(searchButton.current);
@@ -262,7 +279,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     } else if (document.activeElement === document.body) {
       focus(recentRow.current?.querySelector('button') ?? cards.current.get(items[0]?.id) ?? loadButton.current ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
     }
-  }, [items, selected, busy, recent]);
+  }, [items, selected, busy, recent, historyBusy, historyError]);
 
   function searchKey(event: KeyboardEvent<HTMLFormElement>) {
     if (event.nativeEvent.isComposing || composing.current) { event.stopPropagation(); return; }
@@ -291,11 +308,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     event.preventDefault();
     const column = index % columns;
     if (key === 'ArrowUp' && index < columns) {
-      const historyButtons = recentRow.current?.querySelectorAll('button');
-      const count = historyButtons?.length ?? 0;
-      const lastRowStart = Math.floor((count - 1) / popularColumns) * popularColumns;
-      focus(historyButtons?.[Math.min(lastRowStart + column, count - 1)]
-        ?? sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+      focus(sectionButtons.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
       return;
     }
     if (key === 'ArrowDown' && index + columns >= items.length) {
@@ -321,7 +334,6 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
     } else if (key === 'ArrowDown') {
       const nextRow = index - column + popularColumns;
       if (nextRow < buttons.length) focus(buttons[Math.min(index + popularColumns, buttons.length - 1)]);
-      else focus(cards.current.get(items[Math.min(column, items.length - 1)]?.id) ?? loadButton.current);
     } else if (key === 'ArrowLeft' && column > 0) focus(buttons[index - 1]);
     else if (key === 'ArrowRight' && column < popularColumns - 1) focus(buttons[index + 1]);
   }
@@ -357,18 +369,18 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
       event.stopPropagation();
       if (!event.repeat) {
         if (event.target === searchInput.current) focus(searchButton.current);
-        else returnToPopular();
+        else clearSearch();
       }
     }}>
       <div className="catalog-toolbar">
         <form className="catalog-search" role="search" onSubmit={submitSearch} onKeyDown={searchKey}
           onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSuggestionsOpen(false); }}>
-          <input ref={searchInput} type="search" aria-label={kind === 'movie' ? 'Название фильма' : 'Название сериала'} placeholder="Поиск по названию"
+          <input ref={searchInput} type="search" aria-label={kind === 'movie' ? 'Название фильма' : kind === 'serial' ? 'Название сериала' : 'Название фильма или сериала'} placeholder="Поиск по названию"
             enterKeyHint="search" value={draft} onFocus={() => setSuggestionsOpen(true)}
             onChange={event => { setDraft(event.target.value); setSuggestionsOpen(true); }}
             onCompositionStart={() => { composing.current = true; setIsComposing(true); }}
             onCompositionEnd={() => { composing.current = false; setIsComposing(false); }} />
-          <button ref={searchButton} type="submit" aria-label={kind === 'movie' ? 'Найти фильм' : 'Найти сериал'}>
+          <button ref={searchButton} type="submit" aria-label="Найти по названию">
             <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.4 15.4 5 5" />
             </svg>
@@ -376,7 +388,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
           {suggestions.length > 0 && <ul ref={suggestionsList} className="search-suggestions" aria-label="Подсказки по названию">
             {suggestions.map((item, index) => <li key={`${item.id}-${index}`}><button type="button"
               onMouseDown={event => event.preventDefault()}
-              onClick={() => { setSuggestionsOpen(false); setSelected({ item, kind }); }}>
+              onClick={() => { setSuggestionsOpen(false); setSelected({ item, kind: item.kind }); }}>
               <span>{item.title}</span>{item.year ? <small>{item.year}</small> : null}
             </button></li>)}
           </ul>}
@@ -396,12 +408,15 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
             focus(event.key === 'ArrowUp' ? searchButton.current : recentRow.current?.querySelector('button') ?? cards.current.get(items[0]?.id) ?? loadButton.current);
           }
         }}>
-        {kinds.map(section => <button key={section} type="button" aria-pressed={kind === section}
-          onClick={() => switchSection(section)}>{sections[section]}</button>)}
+        {sectionOrder.map(entry => <button key={entry} type="button" aria-pressed={section === entry}
+          onClick={() => switchSection(entry)}>{sections[entry]}</button>)}
       </div>
-      <h2 id="catalog-heading">{query ? `${sections[kind]}: «${query}»` : sections[kind]}</h2>
-      {!query && recent.length > 0 && <section aria-labelledby="recent-heading">
-        <h3 id="recent-heading">Недавно смотрели</h3>
+      <h2 id="catalog-heading">{query ? `${kind ? sections[kind] : 'Результаты поиска'}: «${query}»` : sections[section]}</h2>
+      {isHistory ? <>
+        {historyBusy && !recent.length && <p role="status">Загрузка истории…</p>}
+        {historyError && <><p role="status">{historyError}</p><button type="button" ref={loadButton}
+          onClick={() => setHistoryVersion(value => value + 1)}>Повторить загрузку</button></>}
+        {!historyBusy && !historyError && !recent.length && <p role="status">За последние два месяца просмотров не было.</p>}
         <div ref={recentRow} className="movie-grid">
           {recent.map((item, index) => {
             const key = `${item.kind}:${item.id}`;
@@ -415,20 +430,20 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
             </button>;
           })}
         </div>
-      </section>}
+      </> : <>
       {!query && <h3>Популярное</h3>}
       <div className={query ? 'movie-grid movie-grid--search' : 'movie-grid'} onKeyDown={event => { if (event.defaultPrevented) event.stopPropagation(); }}>
         {items.map((item, index) => <button key={item.id} type="button" className="movie-tile"
           ref={node => { if (node) cards.current.set(item.id, node); else cards.current.delete(item.id); }}
-          onKeyDown={event => gridKey(event, index)} onClick={() => setSelected({ item, kind })}>
+          onKeyDown={event => gridKey(event, index)} onClick={() => setSelected({ item, kind: item.kind })}>
           {item.poster ? <img src={item.poster} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} /> : <span className="poster-placeholder" aria-hidden="true">🎬</span>}
           <span className="movie-tile-label"><span>{item.title}</span>{item.year ? <small>{item.year}</small> : null}</span>
         </button>)}
       </div>
-      {busy && <p role="status">{kind === 'movie' ? 'Загрузка фильмов…' : 'Загрузка сериалов…'}</p>}
+      {busy && <p role="status">{query ? 'Поиск…' : kind === 'movie' ? 'Загрузка фильмов…' : 'Загрузка сериалов…'}</p>}
       {error && <p role="status">{error}</p>}
       {!busy && !error && page > 0 && !items.length && <p role="status">{query
-        ? more ? 'На загруженных страницах нет результатов. Попробуйте «Показать ещё».' : `${sections[kind]} не найдены.`
+        ? more ? 'На загруженных страницах нет результатов. Попробуйте «Показать ещё».' : 'Ничего не найдено.'
         : 'Список пока пуст.'}</p>}
       {(more || error) && (page > 0 || error) && <button type="button" ref={loadButton} aria-disabled={busy} onClick={() => void load(page + 1)}
         onKeyDown={event => {
@@ -436,6 +451,7 @@ export function Catalog({ onSettings }: { onSettings: () => void }) {
           event.preventDefault();
           focus(cards.current.get(items[items.length - 1].id));
         }}>{busy ? 'Загрузка…' : error ? 'Повторить загрузку' : 'Показать ещё'}</button>}
+      </>}
     </section>
   );
 }

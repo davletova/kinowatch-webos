@@ -13,6 +13,7 @@ type Summary = {
 };
 export type Movie = { id: string; title: string; plot: string; year?: number; poster?: string };
 export type CatalogKind = 'movie' | 'serial';
+export type CatalogTitle = Movie & { kind: CatalogKind };
 export type WatchTarget = { id: string; video: number; season?: number };
 export const historyChangedEvent = 'kinowatch:history-changed';
 export type RecentTitle = Movie & { kind: CatalogKind; season?: number; episode?: number };
@@ -56,11 +57,15 @@ export async function popular(kind: CatalogKind, page: number, signal: AbortSign
   return { items, more };
 }
 
-export async function searchCatalog(kind: CatalogKind, query: string, page: number, signal: AbortSignal) {
+export async function searchCatalog(kind: CatalogKind | undefined, query: string, page: number, signal: AbortSignal) {
   const params = new URLSearchParams({ q: query.trim(), field: 'title', page: String(page) });
   const { items, pagination } = await get<{ items: Summary[]; pagination?: { current?: number; total?: number } }>(`items/search?${params}`, signal);
   return {
-    items: items.filter(item => item?.type === kind && /^\d+$/.test(String(item.id))).map(movie),
+    items: items.flatMap<CatalogTitle>(item => {
+      const type = item?.type;
+      if ((type !== 'movie' && type !== 'serial') || (kind && type !== kind) || !/^\d+$/.test(String(item.id))) return [];
+      return [{ ...movie(item), kind: type }];
+    }),
     more: typeof pagination?.total === 'number' && (pagination.current ?? page) < pagination.total,
   };
 }
@@ -114,11 +119,11 @@ export async function lastSeriesEpisode(id: string, signal: AbortSignal): Promis
 }
 
 export async function recentHistory(signal: AbortSignal, now = new Date()): Promise<RecentTitle[]> {
-  // Subtract one calendar month, clamping e.g. March 31 to February 28.
+  // Subtract two calendar months, clamping e.g. August 31 to June 30.
   const cutoff = new Date(now.getTime());
   const day = cutoff.getUTCDate();
   cutoff.setUTCDate(1);
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - 1);
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - 2);
   const lastDay = new Date(cutoff.getTime());
   lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
   cutoff.setUTCDate(Math.min(day, lastDay.getUTCDate()));
